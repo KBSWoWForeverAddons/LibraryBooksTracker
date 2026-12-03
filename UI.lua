@@ -203,13 +203,39 @@ function ns.RefreshTrackerUI()
             card.title:SetText(string.format("Tier %d (%d Books)", t.tier, t.count))
             if t.completed then
                 card.status:SetText("|cFF40E659Completed|r")
+                card.subStatus:SetText(string.format("|cFF88CC88%d/%d Turned In|r", math.min(s.turnedIn, t.count), t.count))
                 card:SetBackdropBorderColor(0.25, 0.8, 0.35, 0.9)
             elseif t.readyToTurnIn then
                 card.status:SetText("|cFF33CCFFReady to Turn In!|r")
+                card.subStatus:SetText(string.format("|cFFB0E0FFTurn in %d (%d/%d)|r", t.needTurnIn, s.turnedIn, t.count))
                 card:SetBackdropBorderColor(0.2, 0.75, 0.95, 0.9)
             else
-                card.status:SetText(string.format("|cFFFFD933Need %d more|r", t.needAcquire))
+                card.status:SetText(string.format("|cFFFFD933Find %d more|r", t.needAcquire))
+                if s.collected > 0 then
+                    card.subStatus:SetText(string.format("|cFFCCCCCC%d/%d In|r |cFF33CCFF(+%d held)|r", s.turnedIn, t.count, s.collected))
+                else
+                    card.subStatus:SetText(string.format("|cFFCCCCCC%d/%d Turned In|r", s.turnedIn, t.count))
+                end
                 card:SetBackdropBorderColor(0.55, 0.45, 0.2, 0.9)
+            end
+
+            local tierInfo = t
+            local turnedInCount = s.turnedIn
+            local collectedCount = s.collected
+            card.tooltipBuilder = function(tt)
+                tt:AddLine(string.format("Tier %d - %s", tierInfo.tier, tierInfo.name), 1, 0.82, 0)
+                tt:AddLine(string.format("Turned In: %d / %d", turnedInCount, tierInfo.count), 0.85, 0.85, 0.85)
+                tt:AddLine(string.format("In Bags / Bank: %d", collectedCount), 0.2, 0.8, 1.0)
+                if tierInfo.completed then
+                    tt:AddLine("Tier Completed!", 0.25, 0.9, 0.35)
+                elseif tierInfo.readyToTurnIn then
+                    tt:AddLine(string.format("Ready! Turn in %d more book%s.", tierInfo.needTurnIn, tierInfo.needTurnIn == 1 and "" or "s"), 0.2, 0.8, 1.0)
+                else
+                    tt:AddLine(string.format("Still Need to Find: %d", tierInfo.needAcquire), 1, 0.85, 0.2)
+                    tt:AddLine(string.format("Still Need to Turn In: %d", tierInfo.needTurnIn), 0.9, 0.9, 0.9)
+                end
+                tt:AddLine(" ")
+                tt:AddLine("Any standard Library Books count toward Tiers 1, 2, and 3.", 0.7, 0.7, 0.7, true)
             end
         end
     end
@@ -219,7 +245,27 @@ function ns.RefreshTrackerUI()
         local card = tierCards[4]
         card.title:SetText("Level 60 Books")
         card.status:SetText(string.format("|cFFC080FF%d / %d Turned In|r", l60.turnedIn, l60.total))
+        if l60.collected > 0 then
+            card.subStatus:SetText(string.format("|cFF33CCFF+%d in Bags/Bank|r", l60.collected))
+        elseif l60.missing == 0 then
+            card.subStatus:SetText("|cFF40E659All Collected!|r")
+        else
+            card.subStatus:SetText(string.format("|cFFAAAAAA%d left to find|r", l60.missing))
+        end
         card:SetBackdropBorderColor(0.55, 0.35, 0.8, 0.9)
+
+        local l60TurnedIn = l60.turnedIn
+        local l60Total = l60.total
+        local l60Collected = l60.collected
+        local l60Missing = l60.missing
+        card.tooltipBuilder = function(tt)
+            tt:AddLine("Level 60 Library Books", 0.75, 0.5, 1.0)
+            tt:AddLine(string.format("Turned In: %d / %d", l60TurnedIn, l60Total), 0.85, 0.85, 0.85)
+            tt:AddLine(string.format("In Bags / Bank: %d", l60Collected), 0.2, 0.8, 1.0)
+            tt:AddLine(string.format("Still Missing: %d", l60Missing), 1, 0.85, 0.2)
+            tt:AddLine(" ")
+            tt:AddLine("Level 60 books are tracked separately and do not count toward Tiers 1-3.", 0.7, 0.7, 0.7, true)
+        end
     end
 
     -- Update Tab Highlights
@@ -354,15 +400,30 @@ local function CreateMainFrame()
     local cardWidth = 152
     for i = 1, 4 do
         local card = CreateFrame("Frame", nil, mainFrame, "BackdropTemplate")
-        card:SetSize(cardWidth, 44)
+        card:SetSize(cardWidth, 56)
         card:SetPoint("TOPLEFT", 16 + (i - 1) * (cardWidth + 8), -68)
+        card:EnableMouse(true)
         CreateBackdrop(card, 0.75)
 
         card.title = card:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         card.title:SetPoint("TOP", 0, -6)
 
         card.status = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        card.status:SetPoint("BOTTOM", 0, 7)
+        card.status:SetPoint("TOP", 0, -22)
+
+        card.subStatus = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        card.subStatus:SetPoint("BOTTOM", 0, 6)
+
+        card:SetScript("OnEnter", function(self)
+            if not self.tooltipBuilder then return end
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:ClearLines()
+            self.tooltipBuilder(GameTooltip)
+            GameTooltip:Show()
+        end)
+        card:SetScript("OnLeave", function()
+            GameTooltip:Hide()
+        end)
 
         tierCards[i] = card
     end
@@ -378,7 +439,7 @@ local function CreateMainFrame()
     for _, t in ipairs(tabs) do
         local btn = CreateFrame("Button", nil, mainFrame, "UIPanelButtonTemplate")
         btn:SetSize(t.width, 24)
-        btn:SetPoint("TOPLEFT", xPos, -120)
+        btn:SetPoint("TOPLEFT", xPos, -132)
         btn:SetText(t.label)
         btn:SetScript("OnClick", function()
             activeTab = t.id
@@ -390,7 +451,7 @@ local function CreateMainFrame()
 
     -- Scroll Frame
     local listBg = CreateFrame("Frame", nil, mainFrame, "BackdropTemplate")
-    listBg:SetPoint("TOPLEFT", 16, -150)
+    listBg:SetPoint("TOPLEFT", 16, -162)
     listBg:SetPoint("BOTTOMRIGHT", -16, 42)
     CreateBackdrop(listBg, 0.65)
 
